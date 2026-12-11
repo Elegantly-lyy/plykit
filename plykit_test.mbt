@@ -261,3 +261,48 @@ test "parse_xyz reports bad lines and accepts empty input" {
   let empty = expect_ok(@plykit.parse_xyz("# only a comment\n\n"))
   assert_eq(empty.points.length(), 0)
 }
+
+///|
+test "merge concatenates clouds in order without mutating inputs" {
+  let a : @plykit.PointCloud = {
+    points: [@plykit.Point::new(0.0, 0.0, 0.0)],
+  }
+  let b : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(1.0, 1.0, 1.0),
+      @plykit.Point::new(2.0, 2.0, 2.0),
+    ],
+  }
+  let merged = a.merge(b)
+  assert_eq(merged.points.length(), 3)
+  assert_true(merged.points[0] == @plykit.Point::new(0.0, 0.0, 0.0))
+  assert_true(merged.points[2] == @plykit.Point::new(2.0, 2.0, 2.0))
+  assert_eq(a.points.length(), 1)
+  let empty : @plykit.PointCloud = { points: [], }
+  assert_eq(empty.merge(empty).points.length(), 0)
+}
+
+///|
+test "translate shifts every point" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(1.0, 2.0, 3.0),
+      @plykit.Point::new(-1.0, 0.0, 0.5),
+    ],
+  }
+  let moved = cloud.translate(10.0, -2.0, 0.5)
+  assert_true(moved.points[0] == @plykit.Point::new(11.0, 0.0, 3.5))
+  assert_true(moved.points[1] == @plykit.Point::new(9.0, -2.0, 1.0))
+  // Original cloud is unchanged.
+  assert_true(cloud.points[0] == @plykit.Point::new(1.0, 2.0, 3.0))
+}
+
+///|
+test "scale converts units and rejects a zero factor" {
+  let cloud : @plykit.PointCloud = {
+    points: [@plykit.Point::new(1500.0, -250.0, 0.0)],
+  }
+  let metres = expect_ok(cloud.scale(0.001))
+  assert_true(metres.points[0] == @plykit.Point::new(1.5, -0.25, 0.0))
+  let _ = expect_err(cloud.scale(0.0))
+}

@@ -13,6 +13,7 @@ PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点�
 - **XYZ 文本解析** `parse_xyz`：每行一个点，坐标可用空格和/或逗号分隔，跳过空行与 `#` 注释行，忽略坐标后的额外列（颜色/标签/法向量）；列数不足或非数值时报错并指出行号。
 - **统计** `PointCloud::stats`：点数、轴对齐包围盒（min/max）、质心；空点云返回 `None`。
 - **体素降采样** `PointCloud::voxel_downsample(voxel_size)`：空间按边长 `voxel_size` 切成立方体素，每个被占用的体素保留其内部点的质心；输出顺序按体素首次被占用的顺序，结果确定可复现。
+- **合并与变换** `PointCloud::merge` / `translate(dx, dy, dz)` / `scale(factor)`：合并多站扫描、平移到统一坐标系、等比缩放换单位（如毫米→米）；均返回新点云不改原数据，缩放因子为 0 时报错。
 - **导出** `PointCloud::to_ascii_ply`：序列化为带 `x y z` 属性的 ASCII PLY 字符串，可被本库重新解析（往返一致）。
 - **错误处理**：可失败的操作返回 `Result[_, String]` 并给出可读的错误信息（缺失 magic、二进制格式、缺 x/y/z 属性、行数不足、非数值坐标、体素边长非正等），不抛异常、不 panic。
 
@@ -23,7 +24,7 @@ PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点�
 需要先安装 MoonBit 工具链（见 [官方下载页](https://www.moonbitlang.com/download/)），然后在项目根目录：
 
 ```bash
-moon test          # 运行单元测试（12 个）
+moon test          # 运行单元测试（15 个）
 moon run cmd/main  # 运行演示：解析内嵌示例点云并降采样
 ```
 

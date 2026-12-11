@@ -396,3 +396,56 @@ pub fn parse_xyz(input : String) -> Result[PointCloud, String] {
   }
   Ok({ points, })
 }
+
+///|
+/// Concatenate two clouds into a new one, preserving point order
+/// (all points of `self`, then all points of `other`). Neither input
+/// is modified. Useful for combining per-station scans of one building.
+pub fn PointCloud::merge(
+  self : PointCloud,
+  other : PointCloud,
+) -> PointCloud {
+  let points : Array[Point] = []
+  for p in self.points {
+    points.push(p)
+  }
+  for p in other.points {
+    points.push(p)
+  }
+  { points, }
+}
+
+///|
+/// Translate every point by `(dx, dy, dz)`, returning a new cloud.
+/// The rigid transform used to register scans into a shared frame.
+pub fn PointCloud::translate(
+  self : PointCloud,
+  dx : Double,
+  dy : Double,
+  dz : Double,
+) -> PointCloud {
+  let points : Array[Point] = []
+  for p in self.points {
+    points.push(Point::new(p.x + dx, p.y + dy, p.z + dz))
+  }
+  { points, }
+}
+
+///|
+/// Uniformly scale every point about the origin by `factor`
+/// (for example 0.001 to convert millimetre scans to metres).
+/// A zero factor would collapse the cloud to a point and is rejected;
+/// negative factors mirror the cloud and are allowed.
+pub fn PointCloud::scale(
+  self : PointCloud,
+  factor : Double,
+) -> Result[PointCloud, String] {
+  if factor == 0.0 {
+    return Err("scale factor must not be zero")
+  }
+  let points : Array[Point] = []
+  for p in self.points {
+    points.push(Point::new(p.x * factor, p.y * factor, p.z * factor))
+  }
+  Ok({ points, })
+}
