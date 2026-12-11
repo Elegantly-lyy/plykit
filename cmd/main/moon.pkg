@@ -1,0 +1,5 @@
+import {
+  "Elegantly-lyy/plykit",
+}
+
+pkgtype(kind: "executable")
