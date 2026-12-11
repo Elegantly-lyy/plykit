@@ -1,0 +1,354 @@
+///|
+/// PlyKit: a lightweight point-cloud preprocessing toolkit for MoonBit.
+///
+/// MVP scope:
+/// - Parse ASCII PLY (vertex element), tolerating extra property columns
+///   such as colors (`red`/`green`/`blue`), normals (`nx`/`ny`/`nz`) and
+///   semantic labels (`scalar_field`/`label`) by locating `x`/`y`/`z`
+///   through the header property order.
+/// - Basic statistics: point count, axis-aligned bounding box, centroid.
+/// - Voxel-grid downsampling that keeps the centroid of each voxel.
+/// - Serialize back to an ASCII PLY string.
+///
+/// All fallible operations return `Result[_, String]` with a human-readable
+/// error message instead of raising, so callers can decide how to report.
+
+///|
+/// A single 3D point.
+#derive(Eq, Debug)
+pub(all) struct Point {
+  x : Double
+  y : Double
+  z : Double
+}
+
+///|
+/// Convenience constructor for `Point`.
+pub fn Point::new(x : Double, y : Double, z : Double) -> Point {
+  { x, y, z, }
+}
+
+///|
+/// An ordered collection of points.
+#derive(Eq, Debug)
+pub(all) struct PointCloud {
+  points : Array[Point]
+}
+
+///|
+/// Summary statistics of a point cloud.
+#derive(Eq, Debug)
+pub(all) struct Stats {
+  /// Number of points.
+  count : Int32
+  /// Minimum corner of the axis-aligned bounding box.
+  min : Point
+  /// Maximum corner of the axis-aligned bounding box.
+  max : Point
+  /// Mean position of all points.
+  centroid : Point
+}
+
+///|
+/// Split a line on runs of whitespace. Empty tokens are dropped.
+fn split_ws(line : String) -> Array[String] {
+  let tokens : Array[String] = []
+  let mut current = ""
+  for ch in line {
+    if ch.is_whitespace() {
+      if !current.is_empty() {
+        tokens.push(current)
+        current = ""
+      }
+    } else {
+      current += ch.to_string()
+    }
+  }
+  if !current.is_empty() {
+    tokens.push(current)
+  }
+  tokens
+}
+
+///|
+/// Parse a `Double`, converting the raised parse error into `Err`.
+fn parse_double_token(
+  token : String,
+  context : String,
+) -> Result[Double, String] {
+  let value : Double = @string.parse_double(token) catch {
+    _ => return Err("invalid number '\{token}' in \{context}")
+  }
+  Ok(value)
+}
+
+///|
+/// Parse an `Int`, converting the raised parse error into `Err`.
+fn parse_int_token(token : String, context : String) -> Result[Int32, String] {
+  let value : Int32 = @string.parse_int(token) catch {
+    _ => return Err("invalid integer '\{token}' in \{context}")
+  }
+  Ok(value)
+}
+
+///|
+/// Find the column index of a property name, or -1 when absent.
+fn property_index(properties : Array[String], name : String) -> Int32 {
+  for i = 0; i < properties.length(); i = i + 1 {
+    if properties[i] == name {
+      return i
+    }
+  }
+  -1
+}
+
+///|
+/// Parse an ASCII PLY document into a `PointCloud`.
+///
+/// Supported header lines: `ply`, `format ascii 1.0`, `comment ...`,
+/// `obj_info ...`, `element vertex N` and scalar `property <type> <name>`
+/// entries for the vertex element. Extra vertex properties (colors,
+/// normals, labels, ...) are skipped by column position. Elements declared
+/// after `vertex` (for example `face`) have their data rows ignored.
+/// Binary PLY and `property list` on vertices are rejected with an error.
+pub fn parse_ascii_ply(input : String) -> Result[PointCloud, String] {
+  let raw_lines = input.split("\n").to_array()
+  let lines : Array[String] = []
+  for raw in raw_lines {
+    lines.push(raw.trim().to_owned())
+  }
+  let mut cursor = 0
+  // Skip leading blank lines, then require the `ply` magic.
+  while cursor < lines.length() && lines[cursor].is_empty() {
+    cursor += 1
+  }
+  if cursor >= lines.length() || lines[cursor] != "ply" {
+    return Err("not a PLY file: missing 'ply' magic line")
+  }
+  cursor += 1
+  let mut vertex_count = -1
+  let mut vertex_seen = false
+  let mut current_element = ""
+  let properties : Array[String] = []
+  let mut header_done = false
+  while cursor < lines.length() && !header_done {
+    let line = lines[cursor]
+    cursor += 1
+    if line.is_empty() {
+      continue
+    }
+    let tokens = split_ws(line)
+    match tokens[0] {
+      "format" =>
+        if tokens.length() < 2 || tokens[1] != "ascii" {
+          return Err(
+            "unsupported PLY format '\{line}': only 'format ascii 1.0' is supported",
+          )
+        }
+      "comment" | "obj_info" => ()
+      "element" => {
+        if tokens.length() != 3 {
+          return Err("malformed element line: '\{line}'")
+        }
+        current_element = tokens[1]
+        if current_element == "vertex" {
+          if vertex_seen {
+            return Err("duplicate 'element vertex' declaration")
+          }
+          vertex_seen = true
+          match parse_int_token(tokens[2], "element vertex") {
+            Ok(n) =>
+              if n < 0 {
+                return Err("vertex count must not be negative: \{n}")
+              } else {
+                vertex_count = n
+              }
+            Err(e) => return Err(e)
+          }
+        } else if !vertex_seen {
+          return Err(
+            "element '\{current_element}' declared before 'vertex' is not supported",
+          )
+        }
+      }
+      "property" =>
+        if current_element == "vertex" {
+          if tokens.length() >= 2 && tokens[1] == "list" {
+            return Err(
+              "list properties on vertices are not supported: '\{line}'",
+            )
+          }
+          if tokens.length() != 3 {
+            return Err("malformed property line: '\{line}'")
+          }
+          properties.push(tokens[2])
+        }
+      "end_header" => header_done = true
+      _ => return Err("unrecognized PLY header line: '\{line}'")
+    }
+  }
+  if !header_done {
+    return Err("truncated PLY file: missing 'end_header'")
+  }
+  if !vertex_seen {
+    return Err("PLY header declares no 'element vertex'")
+  }
+  let x_index = property_index(properties, "x")
+  let y_index = property_index(properties, "y")
+  let z_index = property_index(properties, "z")
+  if x_index < 0 || y_index < 0 || z_index < 0 {
+    return Err(
+      "vertex properties must include x, y and z, got \{properties.length()} properties without all of x/y/z",
+    )
+  }
+  let points : Array[Point] = []
+  while points.length() < vertex_count {
+    if cursor >= lines.length() {
+      return Err(
+        "truncated PLY file: expected \{vertex_count} vertices, got \{points.length()}",
+      )
+    }
+    let line = lines[cursor]
+    cursor += 1
+    if line.is_empty() {
+      continue
+    }
+    let tokens = split_ws(line)
+    if tokens.length() < properties.length() {
+      return Err(
+        "vertex row \{points.length()} has \{tokens.length()} columns, expected at least \{properties.length()}: '\{line}'",
+      )
+    }
+    let context = "vertex row \{points.length()}"
+    let x = match parse_double_token(tokens[x_index], context) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let y = match parse_double_token(tokens[y_index], context) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let z = match parse_double_token(tokens[z_index], context) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    points.push(Point::new(x, y, z))
+  }
+  Ok({ points, })
+}
+
+///|
+/// Compute point count, bounding box and centroid.
+/// Returns `None` for an empty cloud.
+pub fn PointCloud::stats(self : PointCloud) -> Stats? {
+  if self.points.is_empty() {
+    return None
+  }
+  let first = self.points[0]
+  let mut min_x = first.x
+  let mut min_y = first.y
+  let mut min_z = first.z
+  let mut max_x = first.x
+  let mut max_y = first.y
+  let mut max_z = first.z
+  let mut sum_x = 0.0
+  let mut sum_y = 0.0
+  let mut sum_z = 0.0
+  for p in self.points {
+    if p.x < min_x {
+      min_x = p.x
+    }
+    if p.y < min_y {
+      min_y = p.y
+    }
+    if p.z < min_z {
+      min_z = p.z
+    }
+    if p.x > max_x {
+      max_x = p.x
+    }
+    if p.y > max_y {
+      max_y = p.y
+    }
+    if p.z > max_z {
+      max_z = p.z
+    }
+    sum_x += p.x
+    sum_y += p.y
+    sum_z += p.z
+  }
+  let n = self.points.length().to_double()
+  Some({
+    count: self.points.length(),
+    min: Point::new(min_x, min_y, min_z),
+    max: Point::new(max_x, max_y, max_z),
+    centroid: Point::new(sum_x / n, sum_y / n, sum_z / n),
+  })
+}
+
+///|
+/// Accumulator for one voxel while downsampling.
+priv struct VoxelAcc {
+  mut sum_x : Double
+  mut sum_y : Double
+  mut sum_z : Double
+  mut count : Int32
+}
+
+///|
+/// Voxel-grid downsampling: space is divided into cubes of edge
+/// `voxel_size`, and each occupied voxel is replaced by the centroid of
+/// the points inside it. Output order follows first occupation of each
+/// voxel, so results are deterministic for a given input order.
+pub fn PointCloud::voxel_downsample(
+  self : PointCloud,
+  voxel_size : Double,
+) -> Result[PointCloud, String] {
+  if voxel_size <= 0.0 {
+    return Err("voxel_size must be positive, got \{voxel_size}")
+  }
+  let voxels : Map[String, VoxelAcc] = Map([])
+  let order : Array[String] = []
+  for p in self.points {
+    let ix = (p.x / voxel_size).floor().to_int()
+    let iy = (p.y / voxel_size).floor().to_int()
+    let iz = (p.z / voxel_size).floor().to_int()
+    let key = "\{ix},\{iy},\{iz}"
+    match voxels.get(key) {
+      Some(acc) => {
+        acc.sum_x += p.x
+        acc.sum_y += p.y
+        acc.sum_z += p.z
+        acc.count += 1
+      }
+      None => {
+        voxels[key] = { sum_x: p.x, sum_y: p.y, sum_z: p.z, count: 1, }
+        order.push(key)
+      }
+    }
+  }
+  let points : Array[Point] = []
+  for key in order {
+    match voxels.get(key) {
+      Some(acc) => {
+        let n = acc.count.to_double()
+        points.push(Point::new(acc.sum_x / n, acc.sum_y / n, acc.sum_z / n))
+      }
+      None => ()
+    }
+  }
+  Ok({ points, })
+}
+
+///|
+/// Serialize the cloud as an ASCII PLY document with `x y z` properties.
+pub fn PointCloud::to_ascii_ply(self : PointCloud) -> String {
+  let mut out = "ply\nformat ascii 1.0\ncomment generated by PlyKit\n"
+  out += "element vertex \{self.points.length()}\n"
+  out += "property float x\nproperty float y\nproperty float z\n"
+  out += "end_header\n"
+  for p in self.points {
+    out += "\{p.x} \{p.y} \{p.z}\n"
+  }
+  out
+}

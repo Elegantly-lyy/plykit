@@ -1,0 +1,229 @@
+///|
+/// Blackbox tests for the PlyKit public API. Run with `moon test`.
+
+///|
+fn expect_ok(
+  result : Result[@plykit.PointCloud, String],
+) -> @plykit.PointCloud raise {
+  match result {
+    Ok(cloud) => cloud
+    Err(message) => {
+      println("unexpected parse error: \{message}")
+      assert_true(false)
+      { points: [], }
+    }
+  }
+}
+
+///|
+fn expect_err(result : Result[@plykit.PointCloud, String]) -> String raise {
+  match result {
+    Ok(_) => {
+      println("expected an error, but parsing succeeded")
+      assert_true(false)
+      ""
+    }
+    Err(message) => message
+  }
+}
+
+///|
+test "parse a plain ASCII PLY" {
+  let input1 =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 3
+    #|property float x
+    #|property float y
+    #|property float z
+    #|end_header
+    #|0 0 0
+    #|1.5 -2 0.25
+    #|3 4 5
+    #|
+  let cloud = expect_ok(@plykit.parse_ascii_ply(input1))
+  assert_eq(cloud.points.length(), 3)
+  assert_true(cloud.points[0] == @plykit.Point::new(0.0, 0.0, 0.0))
+  assert_true(cloud.points[1] == @plykit.Point::new(1.5, -2.0, 0.25))
+  assert_true(cloud.points[2] == @plykit.Point::new(3.0, 4.0, 5.0))
+}
+
+///|
+test "extra property columns are located by header order" {
+  // Heritage scans often carry color, normal and semantic-label columns,
+  // and x/y/z are not necessarily the first three columns.
+  let input2 =
+    #|ply
+    #|format ascii 1.0
+    #|comment scanned timber joint
+    #|element vertex 2
+    #|property float scalar_field
+    #|property float x
+    #|property uchar red
+    #|property float y
+    #|property uchar green
+    #|property float z
+    #|property uchar blue
+    #|property float nx
+    #|property float ny
+    #|property float nz
+    #|end_header
+    #|7 1.0 255 2.0 128 3.0 0 0 0 1
+    #|8 -1.0 0 0.5 64 2.5 255 0 1 0
+    #|
+  let cloud = expect_ok(@plykit.parse_ascii_ply(input2))
+  assert_eq(cloud.points.length(), 2)
+  assert_true(cloud.points[0] == @plykit.Point::new(1.0, 2.0, 3.0))
+  assert_true(cloud.points[1] == @plykit.Point::new(-1.0, 0.5, 2.5))
+}
+
+///|
+test "elements after vertex have their rows ignored" {
+  let input3 =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 2
+    #|property float x
+    #|property float y
+    #|property float z
+    #|element face 1
+    #|property list uchar int vertex_indices
+    #|end_header
+    #|0 0 0
+    #|1 1 1
+    #|3 0 1 0
+    #|
+  let cloud = expect_ok(@plykit.parse_ascii_ply(input3))
+  assert_eq(cloud.points.length(), 2)
+}
+
+///|
+test "stats reports count, bounding box and centroid" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(-1.0, 2.0, 0.0),
+      @plykit.Point::new(3.0, -2.0, 4.0),
+      @plykit.Point::new(1.0, 0.0, 2.0),
+    ],
+  }
+  match cloud.stats() {
+    Some(stats) => {
+      assert_eq(stats.count, 3)
+      assert_true(stats.min == @plykit.Point::new(-1.0, -2.0, 0.0))
+      assert_true(stats.max == @plykit.Point::new(3.0, 2.0, 4.0))
+      assert_true(stats.centroid == @plykit.Point::new(1.0, 0.0, 2.0))
+    }
+    None => assert_true(false)
+  }
+}
+
+///|
+test "stats of an empty cloud is None" {
+  let cloud : @plykit.PointCloud = { points: [], }
+  assert_true(cloud.stats() is None)
+}
+
+///|
+test "voxel downsample merges points inside one voxel" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(0.0, 0.0, 0.0),
+      @plykit.Point::new(0.5, 0.5, 0.5),
+      @plykit.Point::new(2.0, 0.0, 0.0),
+      @plykit.Point::new(-0.5, 0.0, 0.0),
+    ],
+  }
+  let downsampled = expect_ok(cloud.voxel_downsample(1.0))
+  assert_eq(downsampled.points.length(), 3)
+  // First voxel keeps the centroid of its two points.
+  assert_true(downsampled.points[0] == @plykit.Point::new(0.25, 0.25, 0.25))
+  assert_true(downsampled.points[1] == @plykit.Point::new(2.0, 0.0, 0.0))
+  // Negative coordinates fall into their own voxel (floor, not truncation).
+  assert_true(downsampled.points[2] == @plykit.Point::new(-0.5, 0.0, 0.0))
+}
+
+///|
+test "voxel downsample rejects a non-positive voxel size" {
+  let cloud : @plykit.PointCloud = {
+    points: [@plykit.Point::new(0.0, 0.0, 0.0)],
+  }
+  let _ = expect_err(cloud.voxel_downsample(0.0))
+  let _ = expect_err(cloud.voxel_downsample(-1.0))
+}
+
+///|
+test "ASCII PLY output round-trips through the parser" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(0.5, -1.25, 3.0),
+      @plykit.Point::new(10.0, 20.0, 30.0),
+    ],
+  }
+  let reparsed = expect_ok(@plykit.parse_ascii_ply(cloud.to_ascii_ply()))
+  assert_true(reparsed == cloud)
+}
+
+///|
+test "invalid inputs produce errors instead of panicking" {
+  // Missing magic line.
+  let _ = expect_err(@plykit.parse_ascii_ply("not a ply file"))
+  // Binary PLY is out of MVP scope and must be rejected explicitly.
+  let input4 =
+    #|ply
+    #|format binary_little_endian 1.0
+    #|element vertex 0
+    #|property float x
+    #|property float y
+    #|property float z
+    #|end_header
+    #|
+  let _ = expect_err(@plykit.parse_ascii_ply(input4))
+  // Missing z property.
+  let input5 =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 1
+    #|property float x
+    #|property float y
+    #|end_header
+    #|0 0
+    #|
+  let _ = expect_err(@plykit.parse_ascii_ply(input5))
+  // Fewer vertex rows than declared.
+  let input6 =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 2
+    #|property float x
+    #|property float y
+    #|property float z
+    #|end_header
+    #|0 0 0
+    #|
+  let _ = expect_err(@plykit.parse_ascii_ply(input6))
+  // Non-numeric coordinate.
+  let input7 =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 1
+    #|property float x
+    #|property float y
+    #|property float z
+    #|end_header
+    #|0 abc 0
+    #|
+  let _ = expect_err(@plykit.parse_ascii_ply(input7))
+  // Row with too few columns.
+  let input8 =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 1
+    #|property float x
+    #|property float y
+    #|property float z
+    #|property uchar red
+    #|end_header
+    #|0 0 0
+    #|
+  let _ = expect_err(@plykit.parse_ascii_ply(input8))
+}

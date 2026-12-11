@@ -1,0 +1,40 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "plykit"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn parse_ascii_ply(String) -> Result[PointCloud, String]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Point {
+  x : Double
+  y : Double
+  z : Double
+}
+pub fn Point::new(Double, Double, Double) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PointCloud {
+  points : Array[Point]
+}
+pub fn PointCloud::stats(Self) -> Stats?
+pub fn PointCloud::to_ascii_ply(Self) -> String
+pub fn PointCloud::voxel_downsample(Self, Double) -> Result[Self, String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Stats {
+  count : Int32
+  min : Point
+  max : Point
+  centroid : Point
+}
+
+// Type aliases
+
+// Traits
