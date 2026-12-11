@@ -356,3 +356,42 @@ test "crop_to_box rejects an inverted box" {
     ),
   )
 }
+
+///|
+fn numbered_cloud(n : Int32) -> @plykit.PointCloud {
+  let points : Array[@plykit.Point] = []
+  for i = 0; i < n; i = i + 1 {
+    points.push(@plykit.Point::new(i.to_double(), 0.0, 0.0))
+  }
+  { points, }
+}
+
+///|
+test "random_downsample is reproducible for a given seed" {
+  let cloud = numbered_cloud(20)
+  let first = expect_ok(cloud.random_downsample(5, 42))
+  let second = expect_ok(cloud.random_downsample(5, 42))
+  assert_eq(first.points.length(), 5)
+  assert_true(first == second)
+  // Selected points keep their original relative order (x ascending here).
+  for i = 1; i < first.points.length(); i = i + 1 {
+    assert_true(first.points[i].x > first.points[i - 1].x)
+  }
+}
+
+///|
+test "random_downsample with another seed selects differently" {
+  let cloud = numbered_cloud(20)
+  let a = expect_ok(cloud.random_downsample(5, 42))
+  let b = expect_ok(cloud.random_downsample(5, 7))
+  assert_true(a != b)
+}
+
+///|
+test "random_downsample validates count and handles edges" {
+  let cloud = numbered_cloud(4)
+  assert_eq(expect_ok(cloud.random_downsample(0, 1)).points.length(), 0)
+  assert_eq(expect_ok(cloud.random_downsample(4, 1)).points.length(), 4)
+  let _ = expect_err(cloud.random_downsample(5, 1))
+  let _ = expect_err(cloud.random_downsample(-1, 1))
+}

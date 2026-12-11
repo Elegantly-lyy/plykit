@@ -499,3 +499,69 @@ pub fn PointCloud::crop_to_box(
   }
   Ok({ points, })
 }
+
+///|
+/// One step of a small linear congruential generator (glibc constants,
+/// modulus 2^31). Kept dependency-free and fully deterministic: the
+/// same seed always produces the same sequence on every platform.
+fn lcg_next(state : Int64) -> Int64 {
+  (state * 1103515245L + 12345L) % 2147483648L
+}
+
+///|
+/// Randomly keep `count` points, chosen by a seeded shuffle
+/// (Fisher-Yates over point indices driven by `lcg_next`).
+/// The same `seed` always selects the same points, so experiments are
+/// reproducible; selected points keep their original relative order.
+/// `count` must be between 0 and the number of points, inclusive.
+pub fn PointCloud::random_downsample(
+  self : PointCloud,
+  count : Int32,
+  seed : Int32,
+) -> Result[PointCloud, String] {
+  let n = self.points.length()
+  if count < 0 || count > n {
+    return Err(
+      "random_downsample count must be between 0 and \{n}, got \{count}",
+    )
+  }
+  let indices : Array[Int32] = []
+  for i = 0; i < n; i = i + 1 {
+    indices.push(i)
+  }
+  // Normalize any seed (including negatives) into [0, 2^31).
+  let mut state = seed.to_int64() % 2147483648L
+  if state < 0L {
+    state += 2147483648L
+  }
+  if state == 0L {
+    state = 1L
+  }
+  // Fisher-Yates shuffle from the last index downwards.
+  for i = n - 1; i > 0; i = i - 1 {
+    state = lcg_next(state)
+    let j = (state % (i + 1).to_int64()).to_int()
+    let tmp = indices[i]
+    indices[i] = indices[j]
+    indices[j] = tmp
+  }
+  let chosen : Array[Int32] = []
+  for i = 0; i < count; i = i + 1 {
+    chosen.push(indices[i])
+  }
+  // Sort chosen indices so output preserves the original point order.
+  for i = 1; i < chosen.length(); i = i + 1 {
+    let value = chosen[i]
+    let mut j = i - 1
+    while j >= 0 && chosen[j] > value {
+      chosen[j + 1] = chosen[j]
+      j -= 1
+    }
+    chosen[j + 1] = value
+  }
+  let points : Array[Point] = []
+  for index in chosen {
+    points.push(self.points[index])
+  }
+  Ok({ points, })
+}
