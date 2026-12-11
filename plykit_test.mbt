@@ -451,3 +451,35 @@ test "radius_neighbors validates radius and can match nothing" {
     Err(_) => ()
   }
 }
+
+///|
+test "statistical_outlier_removal drops a far-away noise point" {
+  // A tight 3x3 grid (spacing 0.1) plus one stray point at x=10.
+  let points : Array[@plykit.Point] = []
+  for i = 0; i < 3; i = i + 1 {
+    for j = 0; j < 3; j = j + 1 {
+      points.push(
+        @plykit.Point::new(i.to_double() * 0.1, j.to_double() * 0.1, 0.0),
+      )
+    }
+  }
+  points.push(@plykit.Point::new(10.0, 10.0, 10.0))
+  let cloud : @plykit.PointCloud = { points, }
+  let cleaned = expect_ok(cloud.statistical_outlier_removal(4, 1.0))
+  assert_eq(cleaned.points.length(), 9)
+}
+
+///|
+test "statistical_outlier_removal keeps a uniform cloud intact" {
+  let cloud = numbered_cloud(6)
+  let cleaned = expect_ok(cloud.statistical_outlier_removal(2, 2.0))
+  assert_eq(cleaned.points.length(), 6)
+}
+
+///|
+test "statistical_outlier_removal validates its parameters" {
+  let cloud = numbered_cloud(4)
+  let _ = expect_err(cloud.statistical_outlier_removal(0, 1.0))
+  let _ = expect_err(cloud.statistical_outlier_removal(4, 1.0))
+  let _ = expect_err(cloud.statistical_outlier_removal(2, -0.5))
+}

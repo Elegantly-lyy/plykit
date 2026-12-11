@@ -646,3 +646,69 @@ pub fn PointCloud::radius_neighbors(
   }
   Ok(indices)
 }
+
+///|
+/// Statistical outlier removal, as in PCL: for each point, average the
+/// distance to its `k` nearest neighbors; points whose mean distance
+/// exceeds the global mean plus `std_ratio` standard deviations are
+/// dropped as outliers (scan noise, stray reflections). Order of the
+/// surviving points is preserved. Brute force O(n^2 log n), intended
+/// for joint-sized crops after voxel downsampling.
+/// Requires `1 <= k < point count` and `std_ratio >= 0`.
+pub fn PointCloud::statistical_outlier_removal(
+  self : PointCloud,
+  k : Int32,
+  std_ratio : Double,
+) -> Result[PointCloud, String] {
+  let n = self.points.length()
+  if k < 1 || k >= n {
+    return Err(
+      "statistical_outlier_removal k must satisfy 1 <= k < \{n}, got \{k}",
+    )
+  }
+  if std_ratio < 0.0 {
+    return Err("std_ratio must not be negative, got \{std_ratio}")
+  }
+  let mean_distances : Array[Double] = []
+  for i = 0; i < n; i = i + 1 {
+    let distances : Array[Double] = []
+    for j = 0; j < n; j = j + 1 {
+      if j != i {
+        distances.push(self.points[i].distance_to(self.points[j]))
+      }
+    }
+    // Insertion sort ascending; only the first k entries are averaged.
+    for a = 1; a < distances.length(); a = a + 1 {
+      let value = distances[a]
+      let mut b = a - 1
+      while b >= 0 && distances[b] > value {
+        distances[b + 1] = distances[b]
+        b -= 1
+      }
+      distances[b + 1] = value
+    }
+    let mut sum = 0.0
+    for a = 0; a < k; a = a + 1 {
+      sum += distances[a]
+    }
+    mean_distances.push(sum / k.to_double())
+  }
+  let mut total = 0.0
+  for d in mean_distances {
+    total += d
+  }
+  let mean = total / n.to_double()
+  let mut variance = 0.0
+  for d in mean_distances {
+    variance += (d - mean) * (d - mean)
+  }
+  variance = variance / n.to_double()
+  let threshold = mean + std_ratio * variance.sqrt()
+  let points : Array[Point] = []
+  for i = 0; i < n; i = i + 1 {
+    if mean_distances[i] <= threshold {
+      points.push(self.points[i])
+    }
+  }
+  Ok({ points, })
+}
