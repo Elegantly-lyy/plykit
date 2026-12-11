@@ -1,13 +1,13 @@
 # PlyKit — MoonBit 点云预处理工具库
 
-PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点云基础工具库：解析 ASCII PLY、统计包围盒与质心、体素降采样，并导出为 ASCII PLY。零第三方依赖（仅用 MoonBit 核心库）。
+PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点云基础工具库：解析 ASCII PLY 与 XYZ 文本、统计包围盒与质心、合并/变换/裁剪、体素与随机降采样、近邻查询、统计离群点滤除、语义标签直方图，并导出为 ASCII PLY。零第三方依赖（仅用 MoonBit 核心库）。
 
 
 ## 为什么做
 
 古建筑木结构的三维扫描（激光扫描 / 摄影测量）点云动辄上百万点，还常带颜色、法向量和语义标签列。做构件分割、榫卯节点识别之前，必须先做质量检查（点数、范围、质心）和降采样。现有工具多是 Python / C++ 重型栈，MoonBit 生态里缺少点云基础组件，PlyKit 补齐这一块，作者本人的古建筑榫卯节点点云识别研究可直接复用。
 
-## 功能（MVP）
+## 功能
 
 - **ASCII PLY 解析** `parse_ascii_ply`：读取 header（`format ascii`、`element vertex N`、property 列表），按 property 顺序定位 `x`/`y`/`z` 列，因此兼容颜色（`red`/`green`/`blue`）、法向量（`nx`/`ny`/`nz`）、语义标签（`scalar_field`/`label`）等额外属性列，x/y/z 不必是前三列；`vertex` 之后声明的元素（如 `face`）数据行会被忽略。
 - **XYZ 文本解析** `parse_xyz`：每行一个点，坐标可用空格和/或逗号分隔，跳过空行与 `#` 注释行，忽略坐标后的额外列（颜色/标签/法向量）；列数不足或非数值时报错并指出行号。
@@ -41,8 +41,10 @@ match cloud {
   Ok(cloud) => {
     let stats = cloud.stats()                 // Stats?（空云为 None）
     let small = cloud.voxel_downsample(0.05)  // Result[PointCloud, String]
-    let text = cloud.to_ascii_ply()           // String
-    ignore((stats, small, text))
+    let hist = cloud.label_histogram()        // Array[(Int32, Int32)]
+    let near = cloud.nearest_neighbor(@plykit.Point::new(0.0, 0.0, 0.0))
+    let text = cloud.to_ascii_ply()           // String（带标签列）
+    ignore((stats, small, hist, near, text))
   }
   Err(message) => println("parse failed: \{message}")
 }
@@ -58,6 +60,10 @@ points:   8
 bbox min: (0, 0, 0)
 bbox max: (1.3, 0.7, 0.9)
 centroid: (0.65625, 0.2725, 0.20500000000000002)
+labels:   label 1: 3 points; label 2: 2 points; label 3: 3 points;
+nearest to origin: index 0, distance 0
+crop to tenon region: 5 points, labels kept: true
+random downsample (seed 42): 4 points, reproducible
 voxel downsample (size 0.5): 8 -> 4 points
 downsampled PLY:
 ply
@@ -88,6 +94,7 @@ end_header
 │   ├── main.mbt        # 可运行演示（内嵌示例 PLY）
 │   └── moon.pkg
 ├── README.md
+├── CHANGELOG.md
 └── LICENSE             # Apache-2.0
 ```
 
