@@ -227,3 +227,37 @@ test "invalid inputs produce errors instead of panicking" {
     #|
   let _ = expect_err(@plykit.parse_ascii_ply(input8))
 }
+
+///|
+test "parse_xyz accepts space and comma separators, skips comments" {
+  let input =
+    #|# heritage scan export
+    #|0 0 0
+    #|
+    #|1.5, -2, 0.25
+    #|3,4,5
+    #|
+  let cloud = expect_ok(@plykit.parse_xyz(input))
+  assert_eq(cloud.points.length(), 3)
+  assert_true(cloud.points[1] == @plykit.Point::new(1.5, -2.0, 0.25))
+  assert_true(cloud.points[2] == @plykit.Point::new(3.0, 4.0, 5.0))
+}
+
+///|
+test "parse_xyz ignores extra columns after xyz" {
+  // Heritage txt exports carry R G B label Nx Ny Nz after the coordinates.
+  let cloud = expect_ok(
+    @plykit.parse_xyz("1 2 3 255 128 0 7 0 0 1\n-1 0.5 2.5 0 64 255 8 0 1 0\n"),
+  )
+  assert_eq(cloud.points.length(), 2)
+  assert_true(cloud.points[0] == @plykit.Point::new(1.0, 2.0, 3.0))
+  assert_true(cloud.points[1] == @plykit.Point::new(-1.0, 0.5, 2.5))
+}
+
+///|
+test "parse_xyz reports bad lines and accepts empty input" {
+  let _ = expect_err(@plykit.parse_xyz("1 2\n"))
+  let _ = expect_err(@plykit.parse_xyz("0 0 0\n1 abc 3\n"))
+  let empty = expect_ok(@plykit.parse_xyz("# only a comment\n\n"))
+  assert_eq(empty.points.length(), 0)
+}

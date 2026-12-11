@@ -10,6 +10,7 @@ PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点�
 ## 功能（MVP）
 
 - **ASCII PLY 解析** `parse_ascii_ply`：读取 header（`format ascii`、`element vertex N`、property 列表），按 property 顺序定位 `x`/`y`/`z` 列，因此兼容颜色（`red`/`green`/`blue`）、法向量（`nx`/`ny`/`nz`）、语义标签（`scalar_field`/`label`）等额外属性列，x/y/z 不必是前三列；`vertex` 之后声明的元素（如 `face`）数据行会被忽略。
+- **XYZ 文本解析** `parse_xyz`：每行一个点，坐标可用空格和/或逗号分隔，跳过空行与 `#` 注释行，忽略坐标后的额外列（颜色/标签/法向量）；列数不足或非数值时报错并指出行号。
 - **统计** `PointCloud::stats`：点数、轴对齐包围盒（min/max）、质心；空点云返回 `None`。
 - **体素降采样** `PointCloud::voxel_downsample(voxel_size)`：空间按边长 `voxel_size` 切成立方体素，每个被占用的体素保留其内部点的质心；输出顺序按体素首次被占用的顺序，结果确定可复现。
 - **导出** `PointCloud::to_ascii_ply`：序列化为带 `x y z` 属性的 ASCII PLY 字符串，可被本库重新解析（往返一致）。
@@ -22,7 +23,7 @@ PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点�
 需要先安装 MoonBit 工具链（见 [官方下载页](https://www.moonbitlang.com/download/)），然后在项目根目录：
 
 ```bash
-moon test          # 运行单元测试（9 个）
+moon test          # 运行单元测试（12 个）
 moon run cmd/main  # 运行演示：解析内嵌示例点云并降采样
 ```
 

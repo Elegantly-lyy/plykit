@@ -352,3 +352,47 @@ pub fn PointCloud::to_ascii_ply(self : PointCloud) -> String {
   }
   out
 }
+
+///|
+/// Parse a plain-text XYZ point cloud: one point per line, coordinates
+/// separated by whitespace and/or commas (for example `1.0, 2.0, 3.0` or
+/// `1.0 2.0 3.0`). Blank lines and lines starting with `#` are skipped.
+/// Columns after the first three (colors, labels, normals in heritage
+/// scan exports) are ignored. A line with fewer than three columns or a
+/// non-numeric coordinate is an error naming the offending line number.
+pub fn parse_xyz(input : String) -> Result[PointCloud, String] {
+  let points : Array[Point] = []
+  let raw_lines = input.split("\n").to_array()
+  for i = 0; i < raw_lines.length(); i = i + 1 {
+    let line = raw_lines[i].trim().to_owned()
+    if line.is_empty() || line.has_prefix("#") {
+      continue
+    }
+    // Normalize commas to spaces so both separators work, even mixed.
+    let mut normalized = ""
+    for ch in line {
+      normalized += if ch == ',' { " " } else { ch.to_string() }
+    }
+    let tokens = split_ws(normalized)
+    if tokens.length() < 3 {
+      return Err(
+        "XYZ line \{i + 1} has \{tokens.length()} columns, expected at least 3: '\{line}'",
+      )
+    }
+    let context = "XYZ line \{i + 1}"
+    let x = match parse_double_token(tokens[0], context) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let y = match parse_double_token(tokens[1], context) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let z = match parse_double_token(tokens[2], context) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    points.push(Point::new(x, y, z))
+  }
+  Ok({ points, })
+}
