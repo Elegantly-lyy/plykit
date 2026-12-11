@@ -18,6 +18,7 @@ PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点�
 - **随机降采样** `PointCloud::random_downsample(count, seed)`：种子化洗牌随机保留 `count` 个点，相同种子结果可复现（实验可重复），输出保持原相对顺序。
 - **近邻查询** `PointCloud::nearest_neighbor(query)` / `radius_neighbors(query, radius)`：最近点（下标+距离）与半径内点（按距离排序）；暴力 O(n) 实现，适合节点级裁剪区域，大场景后续换 kd-tree。
 - **统计离群点滤除** `PointCloud::statistical_outlier_removal(k, std_ratio)`：PCL 式滤波，按每点到 k 近邻的平均距离与全局均值+标准差阈值剔除扫描噪声点。
+- **语义标签** `PointCloud.labels` / `label_histogram()`：解析 PLY 时保留 `scalar_field`/`label` 列为逐点标签，裁剪/降采样/滤波/变换同步保留（体素降采样因质心混合而丢弃），直方图统计各类别点数查类别平衡；导出 PLY 时带 `label` 列往返一致。
 - **导出** `PointCloud::to_ascii_ply`：序列化为带 `x y z` 属性的 ASCII PLY 字符串，可被本库重新解析（往返一致）。
 - **错误处理**：可失败的操作返回 `Result[_, String]` 并给出可读的错误信息（缺失 magic、二进制格式、缺 x/y/z 属性、行数不足、非数值坐标、体素边长非正等），不抛异常、不 panic。
 
@@ -28,7 +29,7 @@ PlyKit 是一个用 [MoonBit](https://www.moonbitlang.com/) 实现的轻量点�
 需要先安装 MoonBit 工具链（见 [官方下载页](https://www.moonbitlang.com/download/)），然后在项目根目录：
 
 ```bash
-moon test          # 运行单元测试（27 个）
+moon test          # 运行单元测试（30 个）
 moon run cmd/main  # 运行演示：解析内嵌示例点云并降采样
 ```
 
@@ -94,7 +95,7 @@ end_header
 
 - [ ] 二进制 PLY（little/big endian）解析
 - [ ] 文件 IO 与命令行工具：`plykit stats/downsample <file.ply>`（当前演示为内嵌示例字符串，读文件是下一步）
-- [ ] 保留并透传颜色 / 标签属性列
+- [x] 保留并透传标签属性列（颜色列仍为跳过）
 - [ ] 法向量估计
 - [x] 统计离群点滤除
 - [ ] 定点数格式化输出选项

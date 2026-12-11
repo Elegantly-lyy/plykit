@@ -10,7 +10,7 @@ fn expect_ok(
     Err(message) => {
       println("unexpected parse error: \{message}")
       assert_true(false)
-      { points: [], }
+      { points: [], labels: [], }
     }
   }
 }
@@ -105,6 +105,7 @@ test "stats reports count, bounding box and centroid" {
       @plykit.Point::new(3.0, -2.0, 4.0),
       @plykit.Point::new(1.0, 0.0, 2.0),
     ],
+    labels: [],
   }
   match cloud.stats() {
     Some(stats) => {
@@ -119,7 +120,7 @@ test "stats reports count, bounding box and centroid" {
 
 ///|
 test "stats of an empty cloud is None" {
-  let cloud : @plykit.PointCloud = { points: [], }
+  let cloud : @plykit.PointCloud = { points: [], labels: [], }
   assert_true(cloud.stats() is None)
 }
 
@@ -132,6 +133,7 @@ test "voxel downsample merges points inside one voxel" {
       @plykit.Point::new(2.0, 0.0, 0.0),
       @plykit.Point::new(-0.5, 0.0, 0.0),
     ],
+    labels: [],
   }
   let downsampled = expect_ok(cloud.voxel_downsample(1.0))
   assert_eq(downsampled.points.length(), 3)
@@ -146,6 +148,7 @@ test "voxel downsample merges points inside one voxel" {
 test "voxel downsample rejects a non-positive voxel size" {
   let cloud : @plykit.PointCloud = {
     points: [@plykit.Point::new(0.0, 0.0, 0.0)],
+    labels: [],
   }
   let _ = expect_err(cloud.voxel_downsample(0.0))
   let _ = expect_err(cloud.voxel_downsample(-1.0))
@@ -158,6 +161,7 @@ test "ASCII PLY output round-trips through the parser" {
       @plykit.Point::new(0.5, -1.25, 3.0),
       @plykit.Point::new(10.0, 20.0, 30.0),
     ],
+    labels: [],
   }
   let reparsed = expect_ok(@plykit.parse_ascii_ply(cloud.to_ascii_ply()))
   assert_true(reparsed == cloud)
@@ -266,19 +270,21 @@ test "parse_xyz reports bad lines and accepts empty input" {
 test "merge concatenates clouds in order without mutating inputs" {
   let a : @plykit.PointCloud = {
     points: [@plykit.Point::new(0.0, 0.0, 0.0)],
+    labels: [],
   }
   let b : @plykit.PointCloud = {
     points: [
       @plykit.Point::new(1.0, 1.0, 1.0),
       @plykit.Point::new(2.0, 2.0, 2.0),
     ],
+    labels: [],
   }
   let merged = a.merge(b)
   assert_eq(merged.points.length(), 3)
   assert_true(merged.points[0] == @plykit.Point::new(0.0, 0.0, 0.0))
   assert_true(merged.points[2] == @plykit.Point::new(2.0, 2.0, 2.0))
   assert_eq(a.points.length(), 1)
-  let empty : @plykit.PointCloud = { points: [], }
+  let empty : @plykit.PointCloud = { points: [], labels: [], }
   assert_eq(empty.merge(empty).points.length(), 0)
 }
 
@@ -289,6 +295,7 @@ test "translate shifts every point" {
       @plykit.Point::new(1.0, 2.0, 3.0),
       @plykit.Point::new(-1.0, 0.0, 0.5),
     ],
+    labels: [],
   }
   let moved = cloud.translate(10.0, -2.0, 0.5)
   assert_true(moved.points[0] == @plykit.Point::new(11.0, 0.0, 3.5))
@@ -301,6 +308,7 @@ test "translate shifts every point" {
 test "scale converts units and rejects a zero factor" {
   let cloud : @plykit.PointCloud = {
     points: [@plykit.Point::new(1500.0, -250.0, 0.0)],
+    labels: [],
   }
   let metres = expect_ok(cloud.scale(0.001))
   assert_true(metres.points[0] == @plykit.Point::new(1.5, -0.25, 0.0))
@@ -314,6 +322,7 @@ test "stats center and size describe the bounding box" {
       @plykit.Point::new(-1.0, 2.0, 0.0),
       @plykit.Point::new(3.0, -2.0, 4.0),
     ],
+    labels: [],
   }
   match cloud.stats() {
     Some(stats) => {
@@ -333,6 +342,7 @@ test "crop_to_box keeps inside and boundary points only" {
       @plykit.Point::new(2.0, 0.0, 0.0),
       @plykit.Point::new(0.5, 0.5, 5.0),
     ],
+    labels: [],
   }
   let cropped = expect_ok(
     cloud.crop_to_box(
@@ -348,6 +358,7 @@ test "crop_to_box keeps inside and boundary points only" {
 test "crop_to_box rejects an inverted box" {
   let cloud : @plykit.PointCloud = {
     points: [@plykit.Point::new(0.0, 0.0, 0.0)],
+    labels: [],
   }
   let _ = expect_err(
     cloud.crop_to_box(
@@ -363,7 +374,7 @@ fn numbered_cloud(n : Int32) -> @plykit.PointCloud {
   for i = 0; i < n; i = i + 1 {
     points.push(@plykit.Point::new(i.to_double(), 0.0, 0.0))
   }
-  { points, }
+  { points, labels: [], }
 }
 
 ///|
@@ -404,6 +415,7 @@ test "nearest_neighbor finds the closest point and its distance" {
       @plykit.Point::new(3.0, 4.0, 0.0),
       @plykit.Point::new(0.0, 0.0, 2.0),
     ],
+    labels: [],
   }
   match cloud.nearest_neighbor(@plykit.Point::new(0.0, 0.0, 0.0)) {
     Some((index, distance)) => {
@@ -412,7 +424,7 @@ test "nearest_neighbor finds the closest point and its distance" {
     }
     None => assert_true(false)
   }
-  let empty : @plykit.PointCloud = { points: [], }
+  let empty : @plykit.PointCloud = { points: [], labels: [], }
   assert_true(
     empty.nearest_neighbor(@plykit.Point::new(0.0, 0.0, 0.0)) is None,
   )
@@ -427,6 +439,7 @@ test "radius_neighbors returns matches sorted by distance" {
       @plykit.Point::new(0.0, 0.0, 2.0),
       @plykit.Point::new(1.0, 0.0, 0.0),
     ],
+    labels: [],
   }
   match cloud.radius_neighbors(@plykit.Point::new(0.0, 0.0, 0.0), 5.0) {
     Ok(indices) => {
@@ -464,7 +477,7 @@ test "statistical_outlier_removal drops a far-away noise point" {
     }
   }
   points.push(@plykit.Point::new(10.0, 10.0, 10.0))
-  let cloud : @plykit.PointCloud = { points, }
+  let cloud : @plykit.PointCloud = { points, labels: [], }
   let cleaned = expect_ok(cloud.statistical_outlier_removal(4, 1.0))
   assert_eq(cleaned.points.length(), 9)
 }
@@ -482,4 +495,68 @@ test "statistical_outlier_removal validates its parameters" {
   let _ = expect_err(cloud.statistical_outlier_removal(0, 1.0))
   let _ = expect_err(cloud.statistical_outlier_removal(4, 1.0))
   let _ = expect_err(cloud.statistical_outlier_removal(2, -0.5))
+}
+
+///|
+test "scalar_field column is retained as labels with a histogram" {
+  let input =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 5
+    #|property float x
+    #|property float y
+    #|property float z
+    #|property float scalar_field
+    #|end_header
+    #|0 0 0 7
+    #|1 0 0 7
+    #|2 0 0 3
+    #|3 0 0 7
+    #|4 0 0 3
+    #|
+  let cloud = expect_ok(@plykit.parse_ascii_ply(input))
+  assert_true(cloud.has_labels())
+  assert_eq(cloud.labels.length(), 5)
+  assert_eq(cloud.labels[2], 3)
+  let histogram = cloud.label_histogram()
+  assert_eq(histogram.length(), 2)
+  assert_true(histogram[0] == (3, 2))
+  assert_true(histogram[1] == (7, 3))
+}
+
+///|
+test "unlabeled clouds have an empty histogram" {
+  let cloud = expect_ok(@plykit.parse_xyz("0 0 0\n1 1 1\n"))
+  assert_true(!cloud.has_labels())
+  assert_eq(cloud.label_histogram().length(), 0)
+}
+
+///|
+test "labels survive crop, translate and PLY round-trip" {
+  let input =
+    #|ply
+    #|format ascii 1.0
+    #|element vertex 3
+    #|property float x
+    #|property float y
+    #|property float z
+    #|property int label
+    #|end_header
+    #|0 0 0 1
+    #|5 5 5 2
+    #|9 9 9 2
+    #|
+  let cloud = expect_ok(@plykit.parse_ascii_ply(input))
+  let cropped = expect_ok(
+    cloud.crop_to_box(
+      @plykit.Point::new(0.0, 0.0, 0.0),
+      @plykit.Point::new(6.0, 6.0, 6.0),
+    ),
+  )
+  assert_eq(cropped.labels.length(), 2)
+  assert_eq(cropped.labels[1], 2)
+  let moved = cropped.translate(1.0, 0.0, 0.0)
+  assert_true(moved.labels == cropped.labels)
+  let reparsed = expect_ok(@plykit.parse_ascii_ply(cloud.to_ascii_ply()))
+  assert_true(reparsed == cloud)
 }
