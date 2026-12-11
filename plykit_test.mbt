@@ -395,3 +395,59 @@ test "random_downsample validates count and handles edges" {
   let _ = expect_err(cloud.random_downsample(5, 1))
   let _ = expect_err(cloud.random_downsample(-1, 1))
 }
+
+///|
+test "nearest_neighbor finds the closest point and its distance" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(10.0, 0.0, 0.0),
+      @plykit.Point::new(3.0, 4.0, 0.0),
+      @plykit.Point::new(0.0, 0.0, 2.0),
+    ],
+  }
+  match cloud.nearest_neighbor(@plykit.Point::new(0.0, 0.0, 0.0)) {
+    Some((index, distance)) => {
+      assert_eq(index, 2)
+      assert_true(distance == 2.0)
+    }
+    None => assert_true(false)
+  }
+  let empty : @plykit.PointCloud = { points: [], }
+  assert_true(
+    empty.nearest_neighbor(@plykit.Point::new(0.0, 0.0, 0.0)) is None,
+  )
+}
+
+///|
+test "radius_neighbors returns matches sorted by distance" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(3.0, 4.0, 0.0),
+      @plykit.Point::new(10.0, 0.0, 0.0),
+      @plykit.Point::new(0.0, 0.0, 2.0),
+      @plykit.Point::new(1.0, 0.0, 0.0),
+    ],
+  }
+  match cloud.radius_neighbors(@plykit.Point::new(0.0, 0.0, 0.0), 5.0) {
+    Ok(indices) => {
+      assert_eq(indices.length(), 3)
+      assert_eq(indices[0], 3)
+      assert_eq(indices[1], 2)
+      assert_eq(indices[2], 0)
+    }
+    Err(_) => assert_true(false)
+  }
+}
+
+///|
+test "radius_neighbors validates radius and can match nothing" {
+  let cloud = numbered_cloud(3)
+  match cloud.radius_neighbors(@plykit.Point::new(100.0, 0.0, 0.0), 1.0) {
+    Ok(indices) => assert_eq(indices.length(), 0)
+    Err(_) => assert_true(false)
+  }
+  match cloud.radius_neighbors(@plykit.Point::new(0.0, 0.0, 0.0), -1.0) {
+    Ok(_) => assert_true(false)
+    Err(_) => ()
+  }
+}

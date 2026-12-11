@@ -565,3 +565,84 @@ pub fn PointCloud::random_downsample(
   }
   Ok({ points, })
 }
+
+///|
+/// Squared Euclidean distance between two points. Comparisons use the
+/// squared form to avoid a square root per pair.
+pub fn Point::distance_squared_to(self : Point, other : Point) -> Double {
+  let dx = self.x - other.x
+  let dy = self.y - other.y
+  let dz = self.z - other.z
+  dx * dx + dy * dy + dz * dz
+}
+
+///|
+/// Euclidean distance between two points.
+pub fn Point::distance_to(self : Point, other : Point) -> Double {
+  self.distance_squared_to(other).sqrt()
+}
+
+///|
+/// Index and distance of the point nearest to `query`, or `None` for an
+/// empty cloud. Ties resolve to the lowest index. Brute force O(n):
+/// fine for joint-sized crops, not a substitute for a kd-tree on
+/// whole-building scans.
+pub fn PointCloud::nearest_neighbor(
+  self : PointCloud,
+  query : Point,
+) -> (Int32, Double)? {
+  if self.points.is_empty() {
+    return None
+  }
+  let mut best_index = 0
+  let mut best_squared = self.points[0].distance_squared_to(query)
+  for i = 1; i < self.points.length(); i = i + 1 {
+    let squared = self.points[i].distance_squared_to(query)
+    if squared < best_squared {
+      best_squared = squared
+      best_index = i
+    }
+  }
+  Some((best_index, best_squared.sqrt()))
+}
+
+///|
+/// Indices of all points within `radius` of `query` (inclusive),
+/// sorted by ascending distance, ties by ascending index.
+/// Brute force O(n + m log m) for m matches; a negative radius is
+/// rejected.
+pub fn PointCloud::radius_neighbors(
+  self : PointCloud,
+  query : Point,
+  radius : Double,
+) -> Result[Array[Int32], String] {
+  if radius < 0.0 {
+    return Err("radius must not be negative, got \{radius}")
+  }
+  let radius_squared = radius * radius
+  let matches : Array[(Int32, Double)] = []
+  for i = 0; i < self.points.length(); i = i + 1 {
+    let squared = self.points[i].distance_squared_to(query)
+    if squared <= radius_squared {
+      matches.push((i, squared))
+    }
+  }
+  // Insertion sort by (distance squared, index); match counts are small
+  // for joint-sized neighborhoods.
+  for i = 1; i < matches.length(); i = i + 1 {
+    let value = matches[i]
+    let mut j = i - 1
+    while j >= 0 &&
+      (matches[j].1 > value.1 ||
+        (matches[j].1 == value.1 && matches[j].0 > value.0)) {
+      matches[j + 1] = matches[j]
+      j -= 1
+    }
+    matches[j + 1] = value
+  }
+  let indices : Array[Int32] = []
+  for entry in matches {
+    indices.push(entry.0)
+  }
+  Ok(indices)
+}
