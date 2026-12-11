@@ -55,6 +55,36 @@ fn main {
     }
     None => println("sample cloud is empty")
   }
+  // Semantic labels from the scalar_field column.
+  let histogram = cloud.label_histogram()
+  let mut hist_text = ""
+  for entry in histogram {
+    hist_text += "label \{entry.0}: \{entry.1} points; "
+  }
+  println("labels:   \{hist_text}")
+  // Nearest point to the joint origin, and a crop around the tenon.
+  match cloud.nearest_neighbor(@plykit.Point::new(0.0, 0.0, 0.0)) {
+    Some((index, distance)) =>
+      println("nearest to origin: index \{index}, distance \{distance}")
+    None => ()
+  }
+  match cloud.crop_to_box(
+    @plykit.Point::new(0.0, 0.0, 0.0),
+    @plykit.Point::new(0.7, 0.2, 0.1),
+  ) {
+    Ok(cropped) =>
+      println(
+        "crop to tenon region: \{cropped.points.length()} points, labels kept: \{cropped.has_labels()}",
+      )
+    Err(message) => println("crop failed: \{message}")
+  }
+  match cloud.random_downsample(4, 42) {
+    Ok(sampled) =>
+      println(
+        "random downsample (seed 42): \{sampled.points.length()} points, reproducible",
+      )
+    Err(message) => println("random downsample failed: \{message}")
+  }
   let voxel_size = 0.5
   match cloud.voxel_downsample(voxel_size) {
     Ok(downsampled) => {
