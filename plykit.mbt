@@ -449,3 +449,53 @@ pub fn PointCloud::scale(
   }
   Ok({ points, })
 }
+
+///|
+/// Center of the axis-aligned bounding box described by these stats.
+pub fn Stats::center(self : Stats) -> Point {
+  Point::new(
+    (self.min.x + self.max.x) / 2.0,
+    (self.min.y + self.max.y) / 2.0,
+    (self.min.z + self.max.z) / 2.0,
+  )
+}
+
+///|
+/// Extent (width, depth, height) of the bounding box: `max - min`
+/// per axis. A single point has zero size on every axis.
+pub fn Stats::size(self : Stats) -> Point {
+  Point::new(
+    self.max.x - self.min.x,
+    self.max.y - self.min.y,
+    self.max.z - self.min.z,
+  )
+}
+
+///|
+/// Keep only the points inside the axis-aligned box from `min` to `max`
+/// (inclusive on every face), preserving order. This is how a single
+/// mortise-and-tenon joint region is cut out of a whole-building scan.
+/// A box whose `min` exceeds `max` on any axis is rejected.
+pub fn PointCloud::crop_to_box(
+  self : PointCloud,
+  min : Point,
+  max : Point,
+) -> Result[PointCloud, String] {
+  if min.x > max.x || min.y > max.y || min.z > max.z {
+    return Err(
+      "crop box min must not exceed max on any axis: min=(\{min.x}, \{min.y}, \{min.z}) max=(\{max.x}, \{max.y}, \{max.z})",
+    )
+  }
+  let points : Array[Point] = []
+  for p in self.points {
+    if p.x >= min.x &&
+      p.x <= max.x &&
+      p.y >= min.y &&
+      p.y <= max.y &&
+      p.z >= min.z &&
+      p.z <= max.z {
+      points.push(p)
+    }
+  }
+  Ok({ points, })
+}

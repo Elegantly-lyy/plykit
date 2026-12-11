@@ -306,3 +306,53 @@ test "scale converts units and rejects a zero factor" {
   assert_true(metres.points[0] == @plykit.Point::new(1.5, -0.25, 0.0))
   let _ = expect_err(cloud.scale(0.0))
 }
+
+///|
+test "stats center and size describe the bounding box" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(-1.0, 2.0, 0.0),
+      @plykit.Point::new(3.0, -2.0, 4.0),
+    ],
+  }
+  match cloud.stats() {
+    Some(stats) => {
+      assert_true(stats.center() == @plykit.Point::new(1.0, 0.0, 2.0))
+      assert_true(stats.size() == @plykit.Point::new(4.0, 4.0, 4.0))
+    }
+    None => assert_true(false)
+  }
+}
+
+///|
+test "crop_to_box keeps inside and boundary points only" {
+  let cloud : @plykit.PointCloud = {
+    points: [
+      @plykit.Point::new(0.0, 0.0, 0.0),
+      @plykit.Point::new(1.0, 1.0, 1.0),
+      @plykit.Point::new(2.0, 0.0, 0.0),
+      @plykit.Point::new(0.5, 0.5, 5.0),
+    ],
+  }
+  let cropped = expect_ok(
+    cloud.crop_to_box(
+      @plykit.Point::new(0.0, 0.0, 0.0),
+      @plykit.Point::new(1.0, 1.0, 1.0),
+    ),
+  )
+  assert_eq(cropped.points.length(), 2)
+  assert_true(cropped.points[1] == @plykit.Point::new(1.0, 1.0, 1.0))
+}
+
+///|
+test "crop_to_box rejects an inverted box" {
+  let cloud : @plykit.PointCloud = {
+    points: [@plykit.Point::new(0.0, 0.0, 0.0)],
+  }
+  let _ = expect_err(
+    cloud.crop_to_box(
+      @plykit.Point::new(1.0, 0.0, 0.0),
+      @plykit.Point::new(0.0, 1.0, 1.0),
+    ),
+  )
+}
